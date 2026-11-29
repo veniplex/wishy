@@ -4,6 +4,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 The section of a version is used automatically as the release notes when releasing
 (`scripts/release-notes.mjs`); the heading must read exactly `## [x.y.z]`.
 
+## [Unreleased]
+
+### Fixed
+- Updates no longer fail when the connection drops during the download (`ECONNRESET`): the launcher repeats the request up to three times and starts a partly written file over; HTTP errors, timeouts and size limits are not repeated.
+
 ## [1.3.0] – 2026-11-29
 
 ### Added
