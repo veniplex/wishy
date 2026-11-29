@@ -7,7 +7,7 @@ import { audit, auditMiddleware } from './audit.js'
 import { lookupKey, touchKey } from './apikeys.js'
 import { effectiveFeatures } from './features.js'
 import { memberSpaces, spaceCtx } from './spaces.js'
-import { getState, createIdea } from './planning.js'
+import { getState, createIdea, noteSurprise } from './planning.js'
 import { createWishlist, addWish, wishData, wishesView, viaFor, counts, loadList, plainWish } from './wishlists.js'
 import { preview } from './preview.js'
 import { HttpError, sha256, ipKey } from './util.js'
@@ -431,6 +431,7 @@ r.post('/ideas', wrap((req, res) => {
     title: clip(b.title, 300) ?? '', notes: clip(b.notes, 4000), url: clip(b.url, 2000), price, currency: clip(b.currency, 8),
     occasion_id: b.occasion_id ?? undefined, mentioned: b.mentioned ? 1 : 0, source: 'api', person_id: personId,
   })
+  noteSurprise(req, [personId], { type: 'item', id })
   const st2 = getState(ctx)
   const i = [...st2.items, ...st2.inbox_items].find((x) => x.id === id)
   res.status(201).json(ideaView(i, personsMap(st2)))

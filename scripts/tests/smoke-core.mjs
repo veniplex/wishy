@@ -652,7 +652,7 @@ async function main() {
   t('owner leaving removes space shares of his lists', !(await A.get('/api/wishlists')).data.shared.some((x) => x.id === L1.id || x.id === L2.id) && (await B.get('/api/wishlists')).data.mine.every((l) => l.spaces.length === 0))
   A.space = shared.id
   sa = (await A.get('/api/state')).data
-  t('after leave: person unlinked but kept, A still sees hidden data', sa.persons.some((p) => p.name === 'Bobby' && p.linked_user_id === null) && sa.gifts.some((g) => g.title === 'Secret gift for Bob'))
+  t('after leave: person stays linked to the account (so the plans stay hidden when Bob comes back) but is no member person, A still sees hidden data', sa.persons.some((p) => p.name === 'Bobby' && typeof p.linked_user_id === 'number' && p.is_member === 0) && sa.gifts.some((g) => g.title === 'Secret gift for Bob'))
   r = await A.del(`/api/spaces/${shared.id}`)
   t('owner deletes shared space', r.status === 200 && !r.data.spaces.some((s) => s.id === shared.id))
 

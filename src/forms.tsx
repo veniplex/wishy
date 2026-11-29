@@ -15,6 +15,7 @@ import { EmojiPicker } from './emoji-picker'
 import { PersonPhotoField } from './person-photo'
 import { isCoarse } from './controls'
 import { GiftDetail, ItemDetail } from './detail-dialog'
+import { SurpriseHint } from './surprise'
 
 /** Responsive two/three column field grid: one column on phones, `min-w-0` children so long values cannot overflow. */
 export function FormGrid({ children, cols = 2, className = "" }: { children: ReactNode; cols?: 2 | 3; className?: string }) {
@@ -482,6 +483,7 @@ export function ItemForm({ initial }: { initial?: Partial<Item> }) {
       <Field label={t('forms.forWhom')} error={tried && !f.person_id && !!id && t('forms.item.needPerson')} hint={id ? undefined : t('inbox.laterHint')}>
         <PersonSelect id="item-person" label={t('forms.forWhom')} none={id ? undefined : t('inbox.later')} persons={activePersons.filter((p) => !p.is_me)} value={f.person_id} invalid={tried && !f.person_id && !!id} onChange={pickPerson} />
       </Field>
+      <SurpriseHint ids={f.person_id ? [f.person_id] : []} />
       {f.person_id !== 0 && (
         <Field label={t('forms.item.occasion')}>
           <OccasionSelect label={t('forms.item.occasion')} occasions={personOccasions} value={f.occasion_id} onChange={(oid) => set('occasion_id', oid)} personIds={[f.person_id]} />
@@ -803,6 +805,7 @@ export function GiftForm({ initial }: { initial?: Partial<Gift> }) {
       <Field label={t('forms.forWhom')} group error={tried && !f.recipient_ids.length && t('forms.gift.needRecipient')}>
         <PersonPicker id="gift-recipients" label={t('forms.forWhom')} persons={selectable.filter((p) => !p.is_me)} value={f.recipient_ids} onChange={setRecipients} />
       </Field>
+      <SurpriseHint ids={f.recipient_ids} />
       <Field label={t('forms.gift.occasion')} hint={occHint || undefined}>
         <OccasionSelect label={t('forms.gift.occasion')} occasions={occasions} value={f.occasion_id} onChange={pickOccasion} personIds={f.recipient_ids} />
       </Field>

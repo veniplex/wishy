@@ -23,8 +23,9 @@ const get = (sql, ...p) => db.prepare(sql).get(...p)
 /** Raw data of the space, stripped of everything the user may not see. */
 function visibleData(ctx) {
   const sid = ctx.spaceId
-  const persons = all('SELECT * FROM persons WHERE space_id=?', sid)
-  const occasions = all('SELECT * FROM occasions WHERE space_id=?', sid)
+  // What others noted about the viewer, their budget and the budget/notes of an occasion about them (e.g. their birthday) are secret too
+  const persons = all('SELECT * FROM persons WHERE space_id=?', sid).map((p) => (ctx.hidden.has(p.id) ? { ...p, notes: null, yearly_budget: null } : p))
+  const occasions = all('SELECT * FROM occasions WHERE space_id=?', sid).map((o) => (o.person_id !== null && ctx.hidden.has(o.person_id) ? { ...o, budget: null, notes: null } : o))
   // A left out mark on the viewer's own person stays secret (they simply look like a normal participant)
   const occasion_persons = all('SELECT op.* FROM occasion_persons op JOIN occasions o ON o.id=op.occasion_id WHERE o.space_id=?', sid).map((r) =>
     r.excluded && ctx.hidden.has(r.person_id) ? { ...r, excluded: 0 } : r,
@@ -40,6 +41,22 @@ function visibleData(ctx) {
   const gift_recipients = allRecipients.filter((r) => ok.has(r.gift_id))
   const gift_givers = all('SELECT gg.* FROM gift_givers gg JOIN gifts g ON g.id=gg.gift_id WHERE g.space_id=?', sid).filter((r) => ok.has(r.gift_id))
   return { persons, occasions, occasion_persons, items, inbox, gifts, gift_recipients, gift_givers }
+}
+
+/**
+ * Surprise protection for images: the picture of an idea or gift that is hidden from the user (a plan made for their person in a shared space)
+ * must not be served to them either. Only the files that nothing visible uses are refused (a file also used by a wish or a visible plan,
+ * e.g. the same product, is not a secret), and a file nobody uses yet (just uploaded, form not saved) is not hidden.
+ */
+export function planImageHidden(userId, url) {
+  const mine = `JOIN persons p ON p.id=%P% AND p.linked_user_id=? JOIN spaces s ON s.id=p.space_id AND s.personal=0 JOIN space_members m ON m.space_id=s.id AND m.user_id=p.linked_user_id`
+  const n = (sql, ...p) => get(sql, ...p).n
+  const hidden =
+    n(`SELECT COUNT(*) AS n FROM items i ${mine.replace('%P%', 'i.person_id')} WHERE i.image_url=?`, userId, url) +
+    n(`SELECT COUNT(*) AS n FROM gifts g WHERE g.image_url=? AND EXISTS (SELECT 1 FROM gift_recipients gr ${mine.replace('%P%', 'gr.person_id')} WHERE gr.gift_id=g.id)`, url, userId)
+  if (!hidden) return false
+  const total = n('SELECT (SELECT COUNT(*) FROM items WHERE image_url=?) + (SELECT COUNT(*) FROM gifts WHERE image_url=?) + (SELECT COUNT(*) FROM wishes WHERE image_url=?) AS n', url, url, url)
+  return total === hidden
 }
 
 const group = (rows, key) => {
@@ -122,16 +139,24 @@ export function getState(ctx) {
   const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id)
   const byCreated = (a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id)
 
+  // Persons of the other members, to point out an unlinked person that has the name (or email) of a member
+  const memberIds = new Set(all('SELECT user_id FROM space_members WHERE space_id=?', ctx.spaceId).map((r) => r.user_id))
+  const memberMail = new Map(all('SELECT u.id, u.email FROM users u JOIN space_members m ON m.user_id=u.id WHERE m.space_id=?', ctx.spaceId).map((r) => [r.id, String(r.email ?? '').toLowerCase()]))
+  const sameName = (a, b) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase()
+  const others = ctx.personal ? [] : d.persons.filter((q) => q.linked_user_id !== null && memberIds.has(q.linked_user_id) && q.linked_user_id !== ctx.userId)
+  const matchMember = (p) => {
+    const mail = String(p.email ?? '').toLowerCase()
+    return others.find((q) => sameName(q.name, p.name) || (mail && memberMail.get(q.linked_user_id) === mail))?.id ?? null
+  }
   const persons = d.persons
     .map((p) => {
       const mine = p.linked_user_id === ctx.userId
       const out = { ...withPhotoUrl(strip(p)), is_me: mine ? 1 : 0 }
       delete out.relationship_group // unused column since schema 3
-      // What others noted about me stays hidden
-      if (ctx.hidden.has(p.id)) {
-        out.notes = null
-        out.yearly_budget = null
-      }
+      // Members: their linked person hides the plans made for them. needs_assignment / member_match tell a manager where that link is missing.
+      out.is_member = !ctx.personal && p.linked_user_id !== null && memberIds.has(p.linked_user_id) ? 1 : 0
+      out.needs_assignment = out.is_member && !mine && p.needs_assignment ? 1 : 0
+      out.member_match = p.linked_user_id === null && !p.archived ? matchMember(p) : null
       if (p.linked_user_id && !mine) out.linked_wishlists = linkedWishlists(p.linked_user_id, ctx.userId)
       return out
     })
@@ -179,7 +204,7 @@ export function exportSpace(ctx) {
     app: 'wishlist',
     version: 1,
     exported_at: new Date().toISOString(),
-    persons: d.persons.map(({ space_id, linked_user_id, photo_file, relationship_group, ...p }) => ({ ...p, is_me: meIds.has(p.id) ? 1 : 0 })),
+    persons: d.persons.map(({ space_id, linked_user_id, photo_file, relationship_group, needs_assignment, ...p }) => ({ ...p, is_me: meIds.has(p.id) ? 1 : 0 })),
     occasions: d.occasions.map(strip),
     occasion_persons: d.occasion_persons,
     occasion_types: exportOccasionTypes(ctx.spaceId),
@@ -219,7 +244,7 @@ export function importSpace(ctx, data) {
     const members = all('SELECT user_id FROM space_members WHERE space_id=?', sid)
     for (const m of members) {
       if (m.user_id === ctx.userId && myPerson !== null) db.prepare('UPDATE persons SET linked_user_id=? WHERE id=?').run(m.user_id, myPerson)
-      else addMemberPerson(sid, m.user_id)
+      else addMemberPerson(sid, m.user_id, { review: true }) // imported persons stay unlinked: a manager has to assign them to the members
     }
     for (const o of arr('occasions')) {
       if (!o || !o.name || !o.date) continue
@@ -326,6 +351,7 @@ function checkLink(ctx, person, value) {
   const uid = numId(value)
   if (Number.isNaN(uid)) throw bad('Invalid user', 'user_invalid')
   if (uid === current) return
+  if (uid === ctx.userId) throw bad('You cannot assign yourself to a person', 'link_self')
   if (currentIsMember) throw bad('The person of a member cannot be reassigned', 'member_person_reassign')
   const isMember = get('SELECT 1 FROM space_members WHERE space_id=? AND user_id=?', ctx.spaceId, uid)
   if (!isMember && !hasAccessToOwner(uid, ctx.userId) && !hasAccessToOwner(ctx.userId, uid)) throw notFound('User not found', 'user_not_found')
@@ -510,6 +536,25 @@ function logGiftChanges(ctx, before, body, prev, { quiet = false, skip = [] } = 
   if (fields.length && !quiet) logGiftEvent(before.id, uid, 'edited', { fields })
 }
 
+/**
+ * Audit log: remembers whose plans this request is about (details.surprise_for = user ids of members whose person is involved), so an
+ * administrator who is one of them does not see the entry (see ownClaimSql in audit.js). Also callable with a target for creates.
+ */
+export function noteSurprise(req, personIds, target) {
+  const ids = [...new Set((personIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+  const uids = ids.length
+    ? all(
+        `SELECT DISTINCT p.linked_user_id AS u FROM persons p JOIN space_members m ON m.space_id=p.space_id AND m.user_id=p.linked_user_id
+         WHERE p.id IN (${ids.map(() => '?').join(',')})`,
+        ...ids,
+      ).map((r) => r.u)
+    : []
+  const prev = req.auditInfo || {}
+  const merged = [...new Set([...(prev.details?.surprise_for || []), ...uids])]
+  req.auditInfo = { ...prev, ...(target ? { target } : {}), details: { ...(prev.details || {}), ...(merged.length ? { surprise_for: merged } : {}) } }
+}
+const giftRecipients = (id) => all('SELECT person_id FROM gift_recipients WHERE gift_id=?', id).map((r) => r.person_id)
+
 const ensureCan = (cond, msg, code) => {
   if (!cond) throw forbidden(msg, code)
 }
@@ -570,6 +615,9 @@ export function planningRoutes(app) {
     const p = ownedPerson(ctx, req.params.id)
     const uid = numId(req.body.user_id)
     if (Number.isNaN(uid) || !get('SELECT 1 FROM users WHERE id=? AND disabled=0', uid)) throw notFound('User not found', 'user_not_found')
+    // Nobody picks "their own" person: that decides what is hidden from them (taking someone else's person would hide that person's plans
+    // from the one who is meant to see them, choosing a person with plans would hide them) - someone else assigns members
+    if (uid === ctx.userId) throw bad('You cannot assign yourself to a person', 'link_self')
     const isMember = get('SELECT 1 FROM space_members WHERE space_id=? AND user_id=?', ctx.spaceId, uid)
     if (!isMember && !hasAccessToOwner(uid, ctx.userId) && !hasAccessToOwner(ctx.userId, uid)) throw notFound('User not found', 'user_not_found')
     if (p.linked_user_id === uid) return
@@ -577,10 +625,18 @@ export function planningRoutes(app) {
       throw bad('The person of a member cannot be reassigned', 'member_person_reassign')
     }
     tx(() => {
+      // The person the member got when they joined is merged into this one (its wishlists link, email and notes move along)
       const other = get('SELECT id FROM persons WHERE space_id=? AND linked_user_id=? AND id!=?', ctx.spaceId, uid, p.id)
       if (other) mergePersons(ctx.spaceId, p.id, other.id, ctx.userId)
-      db.prepare('UPDATE persons SET linked_user_id=? WHERE id=?').run(uid, p.id)
+      db.prepare('UPDATE persons SET linked_user_id=?, needs_assignment=0 WHERE id=?').run(uid, p.id)
+      req.auditInfo = { details: { user_id: uid, ...(other ? { merged_person_id: other.id } : {}) } }
     })
+  })
+  // A manager confirms that the person a member got when they joined is the right one (there is no other person for them)
+  guarded('manage_persons', 'post', '/api/persons/:id/confirm', (ctx, req) => {
+    const p = ownedPerson(ctx, req.params.id)
+    if (ctx.hidden.has(p.id)) throw forbidden('This is your own person - someone else has to confirm it', 'own_person')
+    db.prepare('UPDATE persons SET needs_assignment=0 WHERE id=?').run(p.id)
   })
   guarded('manage_persons', 'post', '/api/persons/:id/unlink', (ctx, req) => {
     const p = ownedPerson(ctx, req.params.id)
@@ -606,6 +662,10 @@ export function planningRoutes(app) {
     dropMoney(ctx, body, ['budget'])
     body.person_id = optId(body.person_id)
     if (body.person_id) body.person_id = ownedPerson(ctx, body.person_id).id
+    if (body.person_id && ctx.hidden.has(body.person_id)) {
+      delete body.budget // the viewer never sees budget/notes of an occasion about them, so they cannot set them either
+      delete body.notes
+    }
     if (body.type !== undefined) body.type = checkOccasionType(ctx.spaceId, body.type)
     body.audience = cleanAudience(req.body.audience) ?? defaultAudience(ctx.spaceId, body.type ?? 'other')
     const people = occasionPeople(ctx, req.body)
@@ -622,6 +682,12 @@ export function planningRoutes(app) {
     if (body.person_id !== undefined) {
       body.person_id = optId(body.person_id)
       if (body.person_id) body.person_id = ownedPerson(ctx, body.person_id).id
+    }
+    // An occasion about the viewer (their birthday): budget and notes are what others plan, the occasion itself stays as it is
+    if ((o.person_id !== null && ctx.hidden.has(o.person_id)) || (body.person_id && ctx.hidden.has(body.person_id))) {
+      delete body.budget
+      delete body.notes
+      if (body.person_id !== undefined && body.person_id !== o.person_id) delete body.person_id
     }
     body.audience = cleanAudience(req.body.audience)
     const people = occasionPeople(ctx, req.body)
@@ -657,6 +723,8 @@ export function planningRoutes(app) {
   })
   guarded('manage_occasions', 'delete', '/api/occasions/:id', (ctx, req) => {
     const o = ownedOccasion(ctx, req.params.id)
+    // Gifts and ideas others plan for the viewer hang on their occasion (their birthday): it cannot be deleted from under them
+    if (o.person_id !== null && ctx.hidden.has(o.person_id)) throw forbidden('This occasion is about you - someone else has to remove it', 'own_occasion')
     tx(() => {
       // Deleting ends the recurrence, otherwise the date would be recreated immediately
       db.prepare(
@@ -670,7 +738,8 @@ export function planningRoutes(app) {
   guarded('manage_gifts', 'post', '/api/items', (ctx, req) => {
     requireFields(req.body, 'title')
     const body = { ...req.body }
-    noteCreated(createIdea(ctx, body)) // without person_id: idea in the inbox
+    const id = noteCreated(createIdea(ctx, body)) // without person_id: idea in the inbox
+    noteSurprise(req, [get('SELECT person_id FROM items WHERE id=?', id)?.person_id], { type: 'item', id })
   })
   guarded('manage_gifts', 'put', '/api/items/:id', (ctx, req) => {
     const it = ownedItem(ctx, req.params.id)
@@ -681,6 +750,7 @@ export function planningRoutes(app) {
     const occasion = body.occasion_id !== undefined ? body.occasion_id : it.occasion_id
     if (person !== null && (occasion !== it.occasion_id || person !== it.person_id)) checkNotLeftOut(occasion, [person])
     delete body.inbox
+    noteSurprise(req, [it.person_id, body.person_id])
     tx(() => {
       update('items', it.id, body)
       if (it.person_id === null && body.person_id !== undefined) db.prepare('UPDATE items SET inbox=0 WHERE id=?').run(it.id)
@@ -693,10 +763,13 @@ export function planningRoutes(app) {
     const p = ownedPerson(ctx, req.body.person_id)
     if (ctx.hidden.has(p.id)) throw new HttpError(400, 'There are no ideas for yourself - manage your wishes in your wishlists', 'self_idea')
     checkNotLeftOut(it.occasion_id, [p.id])
+    noteSurprise(req, [p.id])
     db.prepare('UPDATE items SET person_id=?, inbox=0 WHERE id=?').run(p.id, it.id)
   })
   guarded('manage_gifts', 'delete', '/api/items/:id', (ctx, req) => {
-    db.prepare('DELETE FROM items WHERE id=?').run(ownedItem(ctx, req.params.id).id)
+    const it = ownedItem(ctx, req.params.id)
+    noteSurprise(req, [it.person_id])
+    db.prepare('DELETE FROM items WHERE id=?').run(it.id)
   })
 
   // ---- Gifts ----
@@ -717,6 +790,7 @@ export function planningRoutes(app) {
       autoDates(body)
       const gid = noteCreated(insert('gifts', body, ctx.spaceId))
       setGiftLinks(gid, body)
+      noteSurprise(req, body.recipient_ids, { type: 'gift', id: gid })
       logGiftEvent(gid, ctx.userId, 'created', { title: body.title })
     })
   })
@@ -732,6 +806,7 @@ export function planningRoutes(app) {
     const recipients = body.recipient_ids ?? before
     if (occasion !== g.occasion_id) checkNotLeftOut(occasion, recipients)
     else checkNotLeftOut(occasion, recipients.filter((pid) => !before.includes(pid)))
+    noteSurprise(req, [...before, ...(body.recipient_ids || [])])
     tx(() => {
       const given = Object.keys(body)
       autoDates(body, g)
@@ -745,6 +820,7 @@ export function planningRoutes(app) {
     const g = ownedGift(ctx, req.params.id)
     const body = { status: req.body.status }
     if (!GIFT_STATUS.includes(body.status)) throw bad('Invalid status', 'invalid_status')
+    noteSurprise(req, giftRecipients(g.id))
     tx(() => {
       autoDates(body, g)
       update('gifts', g.id, body)
@@ -757,6 +833,7 @@ export function planningRoutes(app) {
     const b = req.body
     if (!['unpaid', 'paid'].includes(b.payment_status)) throw bad('Invalid payment status', 'invalid_payment_status')
     const body = { payment_status: b.payment_status }
+    noteSurprise(req, giftRecipients(g.id))
     if (b.payer_id !== undefined) body.payer_id = b.payer_id === null || b.payer_id === '' ? null : ownedPerson(ctx, b.payer_id).id
     if (b.payment_status === 'paid') {
       if ((b.payer_id === undefined ? g.payer_id : body.payer_id) == null) throw bad('Please state who paid', 'payer_required')
@@ -784,6 +861,7 @@ export function planningRoutes(app) {
     if (!row) throw notFound('Giver not found', 'giver_not_found')
     const settled = !!req.body.settled
     const method = str(req.body.method, 100)
+    noteSurprise(req, giftRecipients(g.id))
     tx(() => {
       db.prepare('UPDATE gift_givers SET settled=?, settled_at=?, settle_method=? WHERE gift_id=? AND person_id=?').run(
         settled ? 1 : 0, settled ? todayStr() : null, settled ? method : null, g.id, pid,
@@ -806,7 +884,9 @@ export function planningRoutes(app) {
     )
   })
   guarded('manage_gifts', 'delete', '/api/gifts/:id', (ctx, req) => {
-    db.prepare('DELETE FROM gifts WHERE id=?').run(ownedGift(ctx, req.params.id).id)
+    const g = ownedGift(ctx, req.params.id)
+    noteSurprise(req, giftRecipients(g.id))
+    db.prepare('DELETE FROM gifts WHERE id=?').run(g.id)
   })
 
   // Mark shares between two persons as settled

@@ -16,6 +16,8 @@
 //   2  persons.photo_file (person photos)
 //   3  relationship types per space (persons.relationship = type key; relationship_group no longer used)
 //   4  guest claims: wishlists.guest_claims, wishlist_guests, reservations.guest_id/ip/user_agent
+//   5  passkeys for passwordless sign-in (user_webauthn.passwordless)
+//   6  surprise protection: space_invites.person_id (invitation for a person), persons.needs_assignment (member without a matching person)
 import { createHash } from 'node:crypto'
 import { db, tx } from './db.js'
 import { migrateRelationshipTypes } from './relationship-core.js'
@@ -106,3 +108,45 @@ if (schemaVersion() < 5) {
     bumpSchema(5, 'passkey-login')
   })
 } else bumpSchema(5, 'passkey-login')
+
+
+// 6: surprise protection. space_invites.person_id: an invitation FOR a person (accepting it links that person to the account instead of
+// creating a second one). persons.needs_assignment: set for the person that is created automatically for a member who joined without a
+// match, until a manager assigns it to an existing person or confirms there is none. Additive and guarded; a fresh database already has
+// both columns (db.js).
+function ensureSurpriseColumns() {
+  const has = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)
+  if (!has('space_invites', 'person_id')) db.exec('ALTER TABLE space_invites ADD COLUMN person_id INTEGER')
+  if (!has('persons', 'needs_assignment')) db.exec('ALTER TABLE persons ADD COLUMN needs_assignment INTEGER NOT NULL DEFAULT 0')
+}
+// One-off review of EXISTING shared spaces (before 1.3.0 the person a member got on joining was never matched with the person a manager had
+// already planned for, so the member could see those plans). Flagged (needs_assignment = 1) is every person that is linked to a current
+// non-owner member of a shared space and probably was created automatically: it was created at or after the member joined, nothing is
+// planned for it (no idea, no gift), and the space has at least one unlinked, active person that has plans. The managers then get the
+// warning with "assign person" / "no other person". Runs once (marker in system_settings), also for databases that were already at 6.
+function flagAutoCreatedPersons() {
+  if (db.prepare("SELECT 1 FROM system_settings WHERE key='surprise_review_done'").get()) return
+  db.exec(`UPDATE persons SET needs_assignment=1 WHERE id IN (
+    SELECT p.id FROM persons p
+    JOIN spaces s ON s.id=p.space_id AND s.personal=0
+    JOIN space_members m ON m.space_id=p.space_id AND m.user_id=p.linked_user_id AND m.role!='owner'
+    WHERE p.created_at >= m.joined_at
+      AND NOT EXISTS (SELECT 1 FROM items i WHERE i.person_id=p.id)
+      AND NOT EXISTS (SELECT 1 FROM gift_recipients gr WHERE gr.person_id=p.id)
+      AND EXISTS (SELECT 1 FROM persons q WHERE q.space_id=p.space_id AND q.linked_user_id IS NULL AND q.archived=0
+        AND (EXISTS (SELECT 1 FROM items i WHERE i.person_id=q.id) OR EXISTS (SELECT 1 FROM gift_recipients gr WHERE gr.person_id=q.id))))`)
+  db.prepare("INSERT INTO system_settings (key,value) VALUES ('surprise_review_done','1')").run()
+}
+if (schemaVersion() < 6) {
+  tx(() => {
+    ensureSurpriseColumns()
+    flagAutoCreatedPersons()
+    bumpSchema(6, 'surprise-protection')
+  })
+} else {
+  tx(() => {
+    ensureSurpriseColumns()
+    flagAutoCreatedPersons()
+  })
+  bumpSchema(6, 'surprise-protection')
+}

@@ -382,6 +382,21 @@ Reverse proxy notes: do not cache `/sw.js` or `/manifest.webmanifest` in the pro
 answers of the Wishy server: a `503` maintenance page is shown as usual, the cached shell is used only when no answer
 arrives or the proxy answers `502`/`504`. `GET /manifest.webmanifest` is public; during `npm run dev` the Vite proxy forwards it.
 
+### 9.1 Shared spaces: plans made for a member stay hidden
+
+In a shared space what is planned for a member (ideas, gifts, the notes and yearly budget others keep about them, budget and notes of
+their birthday, the pictures of those entries) never reaches that member: not in the app, the offline cache, the space export, API
+keys, AI prompts or the image URLs. This works through the person linked to the member's account, so it is only as good as that link:
+
+- A member who joins by an invitation for a person (Members & invitations > "Invite as", or "Invite" on the person page) is linked to
+  that person. Otherwise a person with the same email address is adopted, else a new person is created and marked "to be assigned"
+  until a manager assigns it to the person they may already have planned for (or confirms there is none). Until then the space shows
+  a warning; nothing is guessed by name.
+- The person of a member who leaves stays linked to the account (a returning member gets it back and the plans stay hidden).
+- Administrators who are the recipient do not see audit entries about those plans (like claims on their own wishlists); the hidden
+  count is shown and revealing them is explicit and logged. Backups contain everything (they are for administrators).
+- The import of a space replaces everything for all members, including what is hidden from the importing owner.
+
 ## 10. For developers: schema version
 
 The complete schema is created in its final form by `server/db.js` on a fresh database. `PRAGMA user_version` is the schema

@@ -10,6 +10,7 @@ import { BottomTabs, TopBar } from './nav'
 import { InvitePage, Login, PasswordReset, Register, Setup } from './auth-pages'
 import { MyLists, PublicShell, PublicWishlistBody, SharedWithMe, WishlistDetail } from './wishlists'
 import { Banner, Button, ConfirmProvider, PageSkeleton, ToastProvider } from './ui'
+import { MemberWarnings } from './surprise'
 import { ForcedTwoFactorSetup } from './auth-2fa'
 import { joinNames } from './lib'
 import { MaintenanceHost, MaintenanceNotice } from './maintenance'
@@ -64,6 +65,7 @@ function Layout({ children }: { children: ReactNode }) {
             </Banner>
           </div>
         )}
+        <MemberWarnings />
         {children}
       </main>
       <BottomTabs />

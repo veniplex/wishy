@@ -4,6 +4,27 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versio
 The section of a version is used automatically as the release notes when releasing
 (`scripts/release-notes.mjs`); the heading must read exactly `## [x.y.z]`.
 
+## [1.3.0] – 2026-11-29
+
+### Added
+- Occasion planning page: budget used, "x of y people covered", filter "still open", one compact row per person with a one-tap "Plan" button (names wrap properly on phones), "Choose people" and a shopping list across everyone with the open total and your share.
+- Entry points: "Plan" on the dashboard cards and calendar rows, "Plan an occasion" in the + menu and a hint on the calendar page.
+- Surprise protection for members who join a space: a new member without a matching invitation or email still gets their own person, but the space shows a warning ("Check whether X already exists as a person - otherwise X may see what you are planning for them") with "Assign person" (link and merge) or "No other person" until a manager has resolved it.
+- Invitations can be made for a person ("Invite" on the person page, "Invite as" in Members & invitations): whoever accepts the link is linked to that existing person instead of getting a second one, so everything already planned for them is hidden from them from the first moment (single use).
+- Hints for look-alikes: an unlinked person with the same name or email address as a member is pointed out with the option to assign it, and the note "Surprise: X can't see this" now appears on the person page, in the idea form and in the gift form (only for real members; a person linked through a shared wishlist is no member).
+- Existing spaces are checked once after the update (schema 6): members of shared spaces whose person was probably created automatically on joining (no plans of their own while an unlinked person has plans) are flagged for review, so managers get the warning and can assign them.
+- Schema 6 (additive): `space_invites.person_id` and `persons.needs_assignment`.
+
+### Fixed
+- A member could see what was planned for them when the person the others plan for was not linked to their account (typically a person created before the member joined); members now get such a person flagged and have to be assigned to it, and nobody can pick their own person (`link_self`).
+- Leaving a space and joining again no longer breaks the protection: the person of a removed member stays linked to the account, so the plans made for them stay hidden when they come back.
+- A member no longer sees the notes others wrote about them or their yearly budget in the space export, and budget and notes of an occasion about them (their birthday) are hidden and cannot be changed or the occasion deleted by them.
+- Pictures of ideas and gifts planned for a member are no longer served to that member (404 like a missing file), unless a visible entry or one of their own wishes uses the same file.
+- The admin audit log hides entries about gifts and ideas planned for the administrator (also for deleted ones) and edits of their own person by others, like claims on their own wishlists; the hidden count and the explicit reveal cover them too.
+
+### Changed
+- The import of a space makes the other members' persons "to be assigned" (the imported persons stay unlinked) so the warning asks a manager to assign them.
+
 ## [1.2.0] – 2026-11-24
 
 ### Added

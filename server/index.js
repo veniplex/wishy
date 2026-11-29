@@ -13,7 +13,7 @@ import { applyTrustProxy, healthRoutes, proxyRoutes } from './proxy.js'
 import { securityHeaders } from './headers.js'
 import { getSys } from './config.js'
 import { spaceRoutes } from './spaces.js'
-import { planningRoutes } from './planning.js'
+import { planningRoutes, planImageHidden } from './planning.js'
 import { wishlistRoutes } from './wishlists.js'
 import { adminRoutes } from './admin.js'
 import { aiRoutes } from './ai/routes.js'
@@ -105,6 +105,8 @@ app.get('/api/images/:file', (req, res, next) => {
     if (!pub) return next(new HttpError(401, 'Please sign in', 'auth'))
     res.setHeader('Cache-Control', 'private, max-age=3600')
   } else {
+    // A picture of a plan made for the user themselves (shared space) does not exist for them
+    if (planImageHidden(req.user.id, `/api/images/${req.params.file}`)) return res.status(404).end()
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable')
   }
   res.setHeader('X-Content-Type-Options', 'nosniff')

@@ -27,6 +27,9 @@ export default {
   'new.wish': 'Wunsch hinzufügen',
   'new.idea': 'Idee festhalten',
   'new.gift': 'Geschenk planen',
+  'new.plan': 'Anlass planen (z. B. Weihnachten)',
+  'plan.title': 'Welchen Anlass planen?',
+  'plan.new': 'Neuen Anlass anlegen',
   'new.aiImport': 'Mit KI importieren',
 
   'avatar.aria': 'Konto und Einstellungen',

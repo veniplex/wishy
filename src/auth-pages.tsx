@@ -238,10 +238,10 @@ export function InvitePage() {
   const { token = '' } = useParams()
   const { status, user, spaces, applyMe, switchSpace, appName } = useAuth()
   const nav = useNavigate()
-  const [info, setInfo] = useState<{ space_name: string; inviter_name: string | null } | null>(null)
+  const [info, setInfo] = useState<{ space_name: string; inviter_name: string | null; person_name?: string | null } | null>(null)
   const [invalid, setInvalid] = useState('')
   useEffect(() => {
-    api<{ space_name: string; inviter_name: string | null }>('GET', `/api/invites/${encodeURIComponent(token)}`).then(setInfo).catch((e) => setInvalid(errMsg(e)))
+    api<{ space_name: string; inviter_name: string | null; person_name?: string | null }>('GET', `/api/invites/${encodeURIComponent(token)}`).then(setInfo).catch((e) => setInvalid(errMsg(e)))
   }, [token])
   const { busy, error, onSubmit } = useSubmit(async () => {
     const before = new Set(spaces.map((s) => s.id))
@@ -259,6 +259,7 @@ export function InvitePage() {
     <Banner tone="bad" icon={CircleAlert}>{invalid}</Banner>
   ) : status === 'ready' ? (
     <form className="space-y-4" onSubmit={onSubmit}>
+      {info?.person_name ? <p className="text-sm">{t('auth.invite.asPerson', { name: info.person_name })}</p> : null}
       <p className="text-sm text-muted">{t('auth.invite.signedInAs')} <strong className="text-ink">{user?.name}</strong>.{already ? ` ${t('auth.invite.alreadyMember')}` : ''}</p>
       <FormError>{error}</FormError>
       <Button variant="primary" type="submit" className="w-full" disabled={busy}>{t('auth.invite.join')}</Button>

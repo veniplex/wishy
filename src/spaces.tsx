@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ChevronDown, Check, LogOut, Pencil, Plus, Trash2, UserMinus, Users } from 'lucide-react'
+import { ChevronDown, Check, Link2, LogOut, Pencil, Plus, Trash2, UserMinus, Users } from 'lucide-react'
 import { api, errMsg, spaceLabel, type Me, type Member, type SpaceInfo } from './api'
 import { useAuth } from './auth'
+import { useStore } from './store'
+import { AssignDialog } from './surprise'
+import { PersonSelect } from './pickers'
 import { t } from './i18n'
 import { UserAvatar } from './user-avatar'
 import { Badge, Button, CopyField, Field, FormError, IconButton, List, Modal, Row, Section, Thumb, useConfirm, useToast } from './ui'
@@ -32,7 +35,8 @@ function NameDialog({ title, initial, submitLabel, onSubmit, onClose }: { title:
 
 /** Members, invite link, rename and delete of a shared space */
 export function MembersDialog({ space, onClose }: { space: SpaceInfo; onClose: () => void }) {
-  const { user, applyMe, switchSpace, spaces } = useAuth()
+  const { user, applyMe, switchSpace, spaces, spaceId } = useAuth()
+  const { s: state } = useStore()
   const confirm = useConfirm()
   const toast = useToast()
   const owner = space.role === 'owner'
@@ -40,6 +44,11 @@ export function MembersDialog({ space, onClose }: { space: SpaceInfo; onClose: (
   const [invite, setInvite] = useState('')
   const [error, setError] = useState('')
   const [renaming, setRenaming] = useState(false)
+  // Invitation for an existing person / assigning a member to a person: both need the persons of this space (the one that is open)
+  const here = space.id === spaceId
+  const [invitePerson, setInvitePerson] = useState(0)
+  const [assigning, setAssigning] = useState<Member | null>(null)
+  const candidates = here ? state.persons.filter((p) => !p.linked_user_id && !p.archived && !p.is_me) : []
 
   const load = useCallback(() => api<Member[]>('GET', `/api/spaces/${space.id}/members`).then(setMembers).catch((e) => setError(errMsg(e))), [space.id])
   useEffect(() => { void load() }, [load])
@@ -70,7 +79,7 @@ export function MembersDialog({ space, onClose }: { space: SpaceInfo; onClose: (
   }
   const createInvite = async () => {
     try {
-      const r = await api<{ full_url: string }>('POST', `/api/spaces/${space.id}/invites`)
+      const r = await api<{ full_url: string }>('POST', `/api/spaces/${space.id}/invites`, invitePerson ? { person_id: invitePerson } : {})
       setInvite(r.full_url)
     } catch (e) {
       setError(errMsg(e))
@@ -111,12 +120,16 @@ export function MembersDialog({ space, onClose }: { space: SpaceInfo; onClose: (
                   lead={<UserAvatar userId={m.user_id} name={m.name} size={32} />}
                   title={self ? t('controls.picker.meSuffix', { name: m.name }) : m.name}
                   meta={m.email}
-                  trailing={m.role === 'owner' ? <Badge tone="accent">{t('spaces.owner')}</Badge> : undefined}
-                  actions={
-                    self
+                  trailing={<>
+                    {m.needs_assignment ? <Badge tone="warn">{t('spaces.surprise.unassignedBadge')}</Badge> : null}
+                    {m.role === 'owner' ? <Badge tone="accent">{t('spaces.owner')}</Badge> : null}
+                  </>}
+                  actions={<>
+                    {m.needs_assignment && here && state.permissions.manage_persons ? <Button size="sm" icon={Link2} onClick={() => setAssigning(m)}>{t('spaces.surprise.assign')}</Button> : null}
+                    {self
                       ? <IconButton icon={LogOut} size="sm" variant="danger" label={t('spaces.leaveAction')} onClick={() => removeMember(m)} />
-                      : owner && <IconButton icon={UserMinus} size="sm" variant="danger" label={t('spaces.removeTitle', { name: m.name })} onClick={() => removeMember(m)} />
-                  }
+                      : owner && <IconButton icon={UserMinus} size="sm" variant="danger" label={t('spaces.removeTitle', { name: m.name })} onClick={() => removeMember(m)} />}
+                  </>}
                 />
               )
             })}
@@ -125,11 +138,21 @@ export function MembersDialog({ space, onClose }: { space: SpaceInfo; onClose: (
         {current.permissions.invite_members && !current.personal && (
           <Section title={t('spaces.invite')}>
             <p className="text-sm text-muted">{t('spaces.inviteText')}</p>
+            {here && !invite && state.permissions.manage_persons && candidates.length > 0 && (
+              <Field label={t('spaces.surprise.inviteFor')} hint={t('spaces.surprise.inviteForHint')}>
+                <PersonSelect label={t('spaces.surprise.inviteFor')} persons={candidates} value={invitePerson} onChange={setInvitePerson} create={false} none={t('spaces.surprise.inviteForNew')} />
+              </Field>
+            )}
+            {invite && invitePerson ? <p className="text-sm text-muted">{t('spaces.surprise.inviteForPerson', { name: candidates.find((p) => p.id === invitePerson)?.name ?? '' })}</p> : null}
             {invite ? <CopyField label={t('spaces.inviteLink')} value={invite} /> : <Button icon={Plus} onClick={createInvite}>{t('spaces.inviteCreate')}</Button>}
           </Section>
         )}
         <FormError>{error}</FormError>
       </Modal>
+      {assigning && (() => {
+        const mp = state.persons.find((p) => p.linked_user_id === assigning.user_id)
+        return mp ? <AssignDialog member={mp} onClose={() => setAssigning(null)} /> : null
+      })()}
       {renaming && (
         <NameDialog
           title={t('spaces.renameTitle')}

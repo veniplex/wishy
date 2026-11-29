@@ -63,7 +63,9 @@ CREATE TABLE IF NOT EXISTS space_invites (
   space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
   created_by INTEGER,
   expires_at INTEGER NOT NULL,
-  uses_left INTEGER NOT NULL DEFAULT 1
+  uses_left INTEGER NOT NULL DEFAULT 1,
+  -- Invitation FOR an existing person (schema 6): whoever accepts it is linked to that person instead of getting a new one
+  person_id INTEGER
 );
 CREATE TABLE IF NOT EXISTS user_invites (
   token_hash TEXT PRIMARY KEY,
@@ -105,7 +107,10 @@ CREATE TABLE IF NOT EXISTS persons (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   space_id INTEGER,
   linked_user_id INTEGER,
-  photo_file TEXT
+  photo_file TEXT,
+  -- 1 = person created automatically for a member who joined without a match (schema 6); a manager has to assign it to an existing person
+  -- (or confirm that there is none), otherwise plans made for the "other" person of that member are visible to them
+  needs_assignment INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_persons_space ON persons(space_id);
 CREATE INDEX IF NOT EXISTS idx_persons_linked ON persons(linked_user_id);

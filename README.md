@@ -31,7 +31,7 @@ in one container with one SQLite file. The interface is available in English and
 - 🧑‍🤝‍🧑 **Person-centred planning:** each person has a birthday, ideas and gifts, grouped by occasion. Occasions apply to
   everyone or to selected people, and you can leave individuals out.
 - 📅 **Calendar:** month grid and list, recurring occasions and birthdays, your own occasion types.
-- 🏠 **Spaces:** plan together with invite links and permissions per member.
+- 🏠 **Spaces:** plan together with invite links and permissions per member. What you plan *for* a member stays hidden from that member (ideas, gifts, notes, budgets, pictures, audit entries); invite someone *as* the person you already planned for, or assign them later, and Wishy warns you until every member is assigned to a person.
 - 💶 **Budgets and cost sharing:** gift status, payments, who owes what, spending overview.
 - 🔗 **Link import:** title, image and price from product pages, with headless Chromium when needed.
 - 📱 **Works offline:** install it as an app (PWA, needs HTTPS). Your data is available without a connection; changes are
@@ -274,7 +274,7 @@ backups: [docs/operations.md](docs/operations.md).
 - **What is logged (for your privacy notice):** the audit log records activities of signed-in users and every wish reservation
   with the **IP address and browser/device string** of the request, never contents or secrets. Guests without an account get a pseudonymous guest ID per list (name they typed, hash of a key kept in their browser and personal link, never the key itself). IPs and devices are anonymised
   after 90 days by default (Admin › General › Retention); entries themselves are kept 365 days. Only admins can see them, and an admin
-  does not see reservations on their own wishlists (surprise) unless they reveal them deliberately, which is logged. Set `TRUST_PROXY`
+  does not see reservations on their own wishlists or plans made for them in a shared space (surprise) unless they reveal them deliberately, which is logged. Set `TRUST_PROXY`
   behind a reverse proxy so the real client IP is recorded. Details: [docs/operations.md](docs/operations.md#2-docker).
 
 ## Development
