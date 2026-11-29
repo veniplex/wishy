@@ -13,6 +13,7 @@ const en: Record<keyof typeof de, string> = {
   'occ.status.done': 'Everything is sorted.',
   'occ.budget': '{mine} of {budget} planned',
   'occ.noBudget': 'No budget set yet',
+  'occ.plan': 'Plan',
 
   'welcome.title': 'Welcome, {name}!',
   'welcome.titleAnon': 'Welcome!',

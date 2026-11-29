@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarHeart, Gift as GiftIcon, Lightbulb, Plus, UserRound, Users } from 'lucide-react'
+import { CalendarHeart, ChevronRight, Gift as GiftIcon, Lightbulb, Plus, UserRound, Users } from 'lucide-react'
 import { useRelationshipTypes, useStore } from './store'
 import { useAuth } from './auth'
 import { fmtIntl, t } from './i18n'
@@ -50,7 +50,10 @@ function OccasionCard({ o }: { o: Occasion }) {
         <div className="text-sm text-muted leading-snug min-w-0">{status}</div>
       </div>
       <div className="mt-auto">
-        <div className="meta mb-1.5">{o.budget ? rich('start.occ.budget', { mine: <Money n={st.mine} />, budget: <Money n={o.budget} /> }) : t('start.occ.noBudget')}</div>
+        <div className="flex items-baseline justify-between gap-3 mb-1.5">
+          <div className="meta">{o.budget ? rich('start.occ.budget', { mine: <Money n={st.mine} />, budget: <Money n={o.budget} /> }) : t('start.occ.noBudget')}</div>
+          <span className="shrink-0 text-sm font-semibold text-accent inline-flex items-center gap-0.5">{t('start.occ.plan')}<ChevronRight size={16} aria-hidden /></span>
+        </div>
         <div className="progress"><div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} /></div>
       </div>
     </Link>

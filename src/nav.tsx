@@ -1,11 +1,11 @@
 import { useState, useSyncExternalStore } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { CalendarDays, EyeOff, Sparkles, Gift, Heart, House, Lightbulb, LogOut, Monitor, Moon, Plus, Settings as SettingsIcon, ShieldCheck, Sun, type LucideIcon } from 'lucide-react'
+import { CalendarDays, CalendarHeart, EyeOff, Sparkles, Gift, Heart, House, Lightbulb, LogOut, Monitor, Moon, Plus, Settings as SettingsIcon, ShieldCheck, Sun, type LucideIcon } from 'lucide-react'
 import { useStore } from './store'
 import { rememberNext, useAuth } from './auth'
 import { SpaceButton } from './spaces'
 import { UserPictureOverlay } from './user-avatar'
-import { Badge, Brand, Button, IconButton, Menu, MenuItem, Modal, type TabItem } from './ui'
+import { Badge, Brand, Button, IconButton, List, Menu, MenuItem, Modal, Row, Thumb, type TabItem } from './ui'
 import { themeModes, useTheme } from './theme'
 import { useFeatures } from './features'
 import { PersonPicker } from './pickers'
@@ -79,11 +79,28 @@ function ThemeButton() {
   return <IconButton icon={THEME_ICON[mode]} label={t('nav.top.themeHint', { mode: label })} aria-label={t('nav.top.themeAria', { mode: label })} className={BAR_BTN} onClick={next} />
 }
 
+/** "Plan an occasion": pick an upcoming occasion (Christmas, Easter, ...) and land on its planning page */
+function PlanOccasionDialog({ onClose }: { onClose: () => void }) {
+  const { s, open, occasionTitle } = useStore()
+  const nav = useNavigate()
+  const list = s.occasions.filter((o) => o.date >= s.today && o.type !== 'birthday').slice(0, 6)
+  return (
+    <Modal compact title={t('nav.plan.title')} onClose={onClose} footer={s.permissions.manage_occasions ? <Button icon={Plus} onClick={() => { onClose(); open({ type: 'occasion' }) }}>{t('nav.plan.new')}</Button> : undefined}>
+      <List>
+        {list.map((o) => <Row key={o.id} lead={<Thumb tone="accent" icon={CalendarHeart} />} title={occasionTitle(o)} onClick={() => { onClose(); nav(`/calendar/${o.id}`) }} />)}
+      </List>
+    </Modal>
+  )
+}
+
 function NewMenu() {
   const { s, open } = useStore()
+  const [planning, setPlanning] = useState(false)
+  const canPlan = s.occasions.some((o) => o.date >= s.today && o.type !== 'birthday')
   const f = useFeatures()
   const aiImport = f.ai && (f.aiFeatures.text_import || f.aiFeatures.image_import)
   return (
+    <>
     <Menu
       trigger={(p) => <IconButton icon={Plus} label={t('nav.top.new')} aria-label={t('nav.top.newAria')} className="!bg-accent !text-accent-ink hover:brightness-110 shadow-accent" {...p} />}
     >
@@ -92,10 +109,13 @@ function NewMenu() {
           <MenuItem icon={Heart} tint={5} label={t('nav.new.wish')} onClick={() => { close(); open({ type: 'wish' }) }} />
           {s.permissions.manage_gifts && <MenuItem icon={Lightbulb} tint={2} label={t('nav.new.idea')} onClick={() => { close(); open({ type: 'item' }) }} />}
           {s.permissions.manage_gifts && <MenuItem icon={Gift} tint={1} label={t('nav.new.gift')} onClick={() => { close(); open({ type: 'gift' }) }} />}
+          {canPlan && <MenuItem icon={CalendarHeart} tint={4} label={t('nav.new.plan')} onClick={() => { close(); setPlanning(true) }} />}
           {aiImport && <MenuItem icon={Sparkles} tint={3} label={t('nav.new.aiImport')} onClick={() => { close(); open({ type: 'ai-import' }) }} />}
         </>
       )}
     </Menu>
+    {planning && <PlanOccasionDialog onClose={() => setPlanning(false)} />}
+    </>
   )
 }
 

@@ -6,6 +6,12 @@ export interface Person {
   /** Computed by the server: is this person linked to the signed-in user? */
   is_me: number
   linked_user_id: number | null
+  /** 1 = linked to a member of this (shared) space: that member never sees the plans made for this person (surprise protection) */
+  is_member?: number
+  /** 1 = member who joined without a match: a manager has to assign them to the person that may already exist (see AssignPerson) */
+  needs_assignment?: number
+  /** Unlinked person that shares name or email with a member: id of that member's person (possibly the same human, plans would not be hidden) */
+  member_match?: number | null
   /** Key of a relationship type of the space (see RelationshipType; null = none) */
   relationship?: string | null
   /** Optional: if the person joins a space with this email, they are linked automatically */

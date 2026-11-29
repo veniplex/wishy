@@ -284,6 +284,7 @@ A('POST', '/api/persons/:id/photo', 'person.photo.set', { t: ['person', 'id'] })
 A('DELETE', '/api/persons/:id/photo', 'person.photo.remove', { t: ['person', 'id'] })
 A('POST', '/api/persons/:id/link', 'person.link', { t: ['person', 'id'] })
 A('POST', '/api/persons/:id/unlink', 'person.unlink', { t: ['person', 'id'] })
+A('POST', '/api/persons/:id/confirm', 'person.confirm', { t: ['person', 'id'] })
 A('POST', '/api/occasions', 'occasion.create')
 A('PUT', '/api/occasions/:id', 'occasion.update', { t: ['occasion', 'id'] })
 A('PUT', '/api/occasions/:id/persons/:personId', 'occasion.update', { t: ['occasion', 'id'], details: (req) => ({ person_id: Number(req.params.personId) || null, ...pickVals(req.body, ['excluded']) }) })
@@ -460,9 +461,18 @@ const CLAIM_IN = CLAIM_ACTIONS.map((a) => `'${a}'`).join(',')
  */
 export function ownClaimSql(userId) {
   const id = Number(userId) || -1
+  // Plans made FOR the admin (surprise protection in the spaces): entries about gifts and ideas whose recipient is the admin's person in a
+  // shared space, and edits of the admin's own person by others. Entries written since 1.3.0 carry details.surprise_for (the user ids the plan is
+  // for; still known after a delete); older ones are resolved through the rows that still exist.
+  const forMe = `EXISTS (SELECT 1 FROM json_each(audit_log.details,'$.surprise_for') j WHERE j.value=?)`
+  const surprise =
+    `((audit_log.action LIKE 'gift.%' AND (${forMe} OR (audit_log.target_type='gift' AND EXISTS (SELECT 1 FROM gift_recipients gr JOIN persons p ON p.id=gr.person_id JOIN space_members m ON m.space_id=p.space_id AND m.user_id=p.linked_user_id WHERE gr.gift_id=CAST(audit_log.target_id AS INTEGER) AND p.linked_user_id=?))))` +
+    ` OR (audit_log.action LIKE 'item.%' AND (${forMe} OR (audit_log.target_type='item' AND EXISTS (SELECT 1 FROM items i JOIN persons p ON p.id=i.person_id JOIN space_members m ON m.space_id=p.space_id AND m.user_id=p.linked_user_id WHERE i.id=CAST(audit_log.target_id AS INTEGER) AND p.linked_user_id=?))))` +
+    ` OR (audit_log.action='api.idea.create' AND ${forMe})` +
+    ` OR (audit_log.action='person.update' AND audit_log.target_type='person' AND audit_log.actor_user_id IS NOT ? AND EXISTS (SELECT 1 FROM persons p JOIN space_members m ON m.space_id=p.space_id AND m.user_id=p.linked_user_id WHERE p.id=CAST(audit_log.target_id AS INTEGER) AND p.linked_user_id=?)))`
   return {
-    sql: `COALESCE(((action IN (${CLAIM_IN}) AND (json_extract(details,'$.owner_user_id')=? OR (target_type='wish' AND CAST(target_id AS INTEGER) IN (SELECT w.id FROM wishes w JOIN wishlists l ON l.id=w.wishlist_id WHERE l.owner_user_id=?)))) OR (action LIKE 'gift.%' AND json_extract(details,'$.owner_user_id')=?)),0)`,
-    params: [id, id, id],
+    sql: `COALESCE(((action IN (${CLAIM_IN}) AND (json_extract(details,'$.owner_user_id')=? OR (target_type='wish' AND CAST(target_id AS INTEGER) IN (SELECT w.id FROM wishes w JOIN wishlists l ON l.id=w.wishlist_id WHERE l.owner_user_id=?)))) OR (action LIKE 'gift.%' AND json_extract(details,'$.owner_user_id')=?) OR ${surprise}),0)`,
+    params: [id, id, id, id, id, id, id, id, id, id],
   }
 }
 

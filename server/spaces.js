@@ -55,11 +55,26 @@ export function memberPermissions(spaceId, userId) {
 export const isMember = (spaceId, userId) =>
   !!db.prepare('SELECT 1 FROM space_members WHERE space_id=? AND user_id=?').get(spaceId, userId)
 
-/** Every member has a linked person in every space. */
-export function addMemberPerson(spaceId, userId) {
+/**
+ * Every member has a linked person in every space (that link is what hides the plans made for them: surprise protection).
+ * Which person it is, in this order:
+ *  1. the person the member already has in the space (e.g. kept when they left earlier),
+ *  2. `personId`: the person an invitation was made for (must exist in the space and be unlinked),
+ *  3. an unlinked person with the same email address,
+ *  4. a new person. With `review` (a member who JOINED, as opposed to the creator of the space) it is marked `needs_assignment`:
+ *     nothing is guessed, but a manager is told to assign it to the person they may already have planned for.
+ */
+export function addMemberPerson(spaceId, userId, { personId = null, review = false } = {}) {
   const has = db.prepare('SELECT id FROM persons WHERE space_id=? AND linked_user_id=?').get(spaceId, userId)
   if (has) return has.id
   const u = db.prepare('SELECT name, email FROM users WHERE id=?').get(userId)
+  if (personId) {
+    const target = db.prepare('SELECT id FROM persons WHERE id=? AND space_id=? AND linked_user_id IS NULL').get(personId, spaceId)
+    if (target) {
+      db.prepare('UPDATE persons SET linked_user_id=?, needs_assignment=0 WHERE id=?').run(userId, target.id)
+      return target.id
+    }
+  }
   // An unlinked person with the same email address is adopted instead of creating a new one
   const byMail = u.email
     ? db
@@ -70,15 +85,17 @@ export function addMemberPerson(spaceId, userId) {
     db.prepare('UPDATE persons SET linked_user_id=? WHERE id=?').run(userId, byMail.id)
     return byMail.id
   }
-  return insert('persons', { name: u.name, email: u.email, linked_user_id: userId }, spaceId)
+  const id = insert('persons', { name: u.name, email: u.email, linked_user_id: userId }, spaceId)
+  if (review) db.prepare('UPDATE persons SET needs_assignment=1 WHERE id=?').run(id)
+  return id
 }
 
-export function joinSpace(spaceId, userId, role = 'member') {
+export function joinSpace(spaceId, userId, role = 'member', { personId = null } = {}) {
   tx(() => {
     // New members start with the space's default permissions
     const defaults = db.prepare('SELECT default_permissions FROM spaces WHERE id=?').get(spaceId)?.default_permissions ?? '{}'
     db.prepare('INSERT OR IGNORE INTO space_members (space_id,user_id,role,permissions) VALUES (?,?,?,?)').run(spaceId, userId, role, defaults)
-    addMemberPerson(spaceId, userId)
+    addMemberPerson(spaceId, userId, { personId, review: true })
     syncSpaceAccessForUser(userId)
   })
 }
@@ -115,7 +132,8 @@ export function deleteSpaceData(spaceId) {
 export function removeMember(spaceId, userId) {
   tx(() => {
     db.prepare('DELETE FROM space_members WHERE space_id=? AND user_id=?').run(spaceId, userId)
-    db.prepare('UPDATE persons SET linked_user_id=NULL WHERE space_id=? AND linked_user_id=?').run(spaceId, userId)
+    // The person stays linked to the account that left: whoever joins again (invitation, no matter which) gets exactly this person back
+    // and the plans made for them stay hidden. Unlinking it would turn every plan into an open book for the returning member.
     // Whoever leaves the space loses access to lists shared through it; their own lists are no longer shared with the space
     const mine = db.prepare('SELECT w.id FROM wishlist_space_access s JOIN wishlists w ON w.id=s.wishlist_id WHERE s.space_id=? AND w.owner_user_id=?').all(spaceId, userId)
     db.prepare('DELETE FROM wishlist_space_access WHERE space_id=? AND wishlist_id IN (SELECT id FROM wishlists WHERE owner_user_id=?)').run(spaceId, userId)
@@ -163,7 +181,7 @@ export function acceptSpaceInvite(token, userId) {
   if (!inv || inv.expires_at < Date.now() || inv.uses_left <= 0) throw notFound('The invitation is invalid or has expired', 'invite_invalid')
   if (isMember(inv.space_id, userId)) return inv.space_id
   tx(() => {
-    joinSpace(inv.space_id, userId)
+    joinSpace(inv.space_id, userId, 'member', { personId: inv.person_id })
     db.prepare('UPDATE space_invites SET uses_left=uses_left-1 WHERE token=?').run(token)
   })
   return inv.space_id
@@ -189,11 +207,17 @@ const loadOwnedSharedSpace = (req) => {
 }
 
 /** Members of the space; the effective permissions are included for the owner only. */
-const membersOf = (s) =>
+const membersOf = (s, viewerId) =>
   db
-    .prepare('SELECT u.id AS user_id, u.name, u.email, m.role, m.permissions FROM space_members m JOIN users u ON u.id=m.user_id WHERE m.space_id=? ORDER BY m.role DESC, u.name COLLATE NOCASE')
+    .prepare(
+      `SELECT u.id AS user_id, u.name, u.email, m.role, m.permissions,
+              (SELECT p.id FROM persons p WHERE p.space_id=m.space_id AND p.linked_user_id=u.id ORDER BY p.id LIMIT 1) AS person_id,
+              COALESCE((SELECT p.needs_assignment FROM persons p WHERE p.space_id=m.space_id AND p.linked_user_id=u.id ORDER BY p.id LIMIT 1), 0) AS needs_assignment
+       FROM space_members m JOIN users u ON u.id=m.user_id WHERE m.space_id=? ORDER BY m.role DESC, u.name COLLATE NOCASE`,
+    )
     .all(s.id)
-    .map(({ permissions, ...m }) => (s.role === 'owner' ? { ...m, permissions: resolvePermissions(m.role, permissions) } : m))
+    // The flag (member without an assigned person) is for the others: the member themselves is not told which of their plans are visible
+    .map(({ permissions, ...m }) => ({ ...m, needs_assignment: m.user_id === viewerId ? 0 : m.needs_assignment, ...(s.role === 'owner' ? { permissions: resolvePermissions(m.role, permissions) } : {}) }))
 
 // ---------- Routes ----------
 export function spaceRoutes(app) {
@@ -224,7 +248,7 @@ export function spaceRoutes(app) {
   })
 
   app.get('/api/spaces/:id/members', requireAuth, (req, res) => {
-    res.json(membersOf(loadSpace(req)))
+    res.json(membersOf(loadSpace(req), req.user.id))
   })
 
   // ---- Member permissions (owner only) ----
@@ -240,7 +264,7 @@ export function spaceRoutes(app) {
     db.prepare('UPDATE space_members SET permissions=? WHERE space_id=? AND user_id=?').run(JSON.stringify(next), s.id, uid)
     const changes = changedOnly(before, next)
     if (Object.keys(changes).length) audit(req, 'space.member.permissions', { target: { type: 'space', id: s.id, label: s.name }, spaceId: s.id, details: { member_id: uid, changes } })
-    res.json(membersOf(s))
+    res.json(membersOf(s, req.user.id))
   })
 
   app.get('/api/spaces/:id/default-permissions', requireAuth, (req, res) => {
@@ -271,23 +295,36 @@ export function spaceRoutes(app) {
     const s = loadSpace(req)
     if (s.personal) throw bad('Nobody can be invited to the personal space', 'personal_space_invite')
     requirePermission({ permissions: resolvePermissions(s.role, s.permissions) }, 'invite_members')
+    // An invitation FOR a person: accepting it links that person to the new account (no second person that would split the plans)
+    let person = null
+    const pid = req.body?.person_id
+    if (pid !== undefined && pid !== null && pid !== '') {
+      requirePermission({ permissions: resolvePermissions(s.role, s.permissions) }, 'manage_persons')
+      const n = numId(pid)
+      person = Number.isNaN(n) ? null : db.prepare('SELECT id, name, linked_user_id FROM persons WHERE id=? AND space_id=?').get(n, s.id)
+      if (!person) throw notFound('Person not found', 'person_not_found')
+      if (person.linked_user_id) throw bad('This person is already linked to an account', 'person_already_linked')
+    }
     const token = newToken()
-    db.prepare('INSERT INTO space_invites (token, space_id, created_by, expires_at, uses_left) VALUES (?,?,?,?,10)').run(
-      token, s.id, req.user.id, Date.now() + 14 * DAY,
+    db.prepare('INSERT INTO space_invites (token, space_id, created_by, expires_at, uses_left, person_id) VALUES (?,?,?,?,?,?)').run(
+      token, s.id, req.user.id, Date.now() + 14 * DAY, person ? 1 : 10, person?.id ?? null,
     )
+    if (person) req.auditInfo = { details: { person_id: person.id } }
     const url = `/invite/${token}`
-    res.json({ token, url, full_url: baseUrl(req) + url })
+    res.json({ token, url, full_url: baseUrl(req) + url, person_id: person?.id ?? null })
   })
 
   // Public: invitation preview
   app.get('/api/invites/:token', (req, res) => {
     const inv = db
       .prepare(
-        'SELECT s.name AS space_name, u.name AS inviter_name, i.expires_at, i.uses_left FROM space_invites i JOIN spaces s ON s.id=i.space_id LEFT JOIN users u ON u.id=i.created_by WHERE i.token=?',
+        `SELECT s.name AS space_name, u.name AS inviter_name, i.expires_at, i.uses_left, p.name AS person_name
+         FROM space_invites i JOIN spaces s ON s.id=i.space_id LEFT JOIN users u ON u.id=i.created_by
+         LEFT JOIN persons p ON p.id=i.person_id AND p.space_id=i.space_id AND p.linked_user_id IS NULL WHERE i.token=?`,
       )
       .get(String(req.params.token))
     if (!inv || inv.expires_at < Date.now() || inv.uses_left <= 0) throw notFound('The invitation is invalid or has expired', 'invite_invalid')
-    res.json({ space_name: inv.space_name, inviter_name: inv.inviter_name })
+    res.json({ space_name: inv.space_name, inviter_name: inv.inviter_name, person_name: inv.person_name ?? null })
   })
 
   app.post('/api/invites/:token/accept', requireAuth, (req, res) => {

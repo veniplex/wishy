@@ -32,6 +32,7 @@ const en: Record<keyof typeof de, string> = {
   'reset.submit': 'Save password',
   'invite.signedInAs': 'You’re signed in as',
   'invite.alreadyMember': 'You’re already a member of this space.',
+  'invite.asPerson': 'You will be linked to the person “{name}”: what others plan for “{name}” stays hidden from you.',
   'invite.join': 'Join space',
   'invite.registerJoin': 'Create account and join',
   'invite.loginJoin': 'Sign in and join',

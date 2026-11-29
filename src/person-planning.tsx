@@ -1,6 +1,6 @@
 /** Person page (`/gifting/:id`): the main place to plan gifts – one block per upcoming occasion, then everything without an occasion. */
 import { useState } from 'react'
-import { CalendarHeart, Heart, Lightbulb, Link2, Lock, Pencil, Users } from 'lucide-react'
+import { CalendarHeart, Heart, Lightbulb, Link2, Pencil, UserPlus, Users } from 'lucide-react'
 import { Navigate, useParams } from 'react-router-dom'
 import { useLinkOptions, useOccasionTypes, useRelationshipTypes, useStore } from './store'
 import { t } from './i18n'
@@ -10,6 +10,8 @@ import { GiftRow, IdeaCard, ItemRow, occasionIconByName, rich } from './componen
 import { LinkedLists } from './wishlists'
 import { AiImportButton, SuggestButton } from './ai'
 import { LeaveMenu, PlanBadge, PlanBlock, PlanButtons, useLeaveOut } from './plan-parts'
+import { InvitePersonDialog, PersonSurprise } from './surprise'
+import { useAuth } from './auth'
 
 type Tab = 'plan' | 'lists' | 'history'
 
@@ -122,7 +124,7 @@ function PlanTab({ p }: { p: Person }) {
   })
   return (
     <div className="flex flex-col gap-8">
-      {p.linked_user_id ? <p className="meta flex items-center gap-2 -mb-4"><Lock size={15} />{t('give.detail.surprise', { name: p.name })}</p> : null}
+      <PersonSurprise p={p} />
       {active.length > 0 && <div className="flex flex-col gap-4">{active.map((o) => <OccasionBlock key={o.id} o={o} p={p} />)}</div>}
 
       {!loose.length && !ideas.length ? (
@@ -202,6 +204,8 @@ export function PersonDetail() {
   const links = useLinkOptions()
   const relTypes = useRelationshipTypes()
   const [tab, setTab] = useState<Tab>('plan')
+  const [inviting, setInviting] = useState(false)
+  const { space } = useAuth()
   const p = person(Number(personId))
   if (p && p.id !== Number(personId)) return <Navigate to={`/gifting/${p.id}`} replace /> // created offline, synced meanwhile
   if (!p) return <Page><EmptyState icon={Users} action={<Button size="sm" to="/gifting">{t('give.detail.back')}</Button>}>{t('give.detail.notFound')}</EmptyState></Page>
@@ -237,6 +241,7 @@ export function PersonDetail() {
               ? <span className="inline-flex items-center gap-2"><CalendarHeart size={16} className="shrink-0" />{t(bday.age ? 'give.detail.birthdayAge' : 'give.detail.birthday', { date: fmtDate(bday.date, false), countdown: countdown(daysUntil(bday.date, s.today)), age: bday.age ?? 0 })}</span>
               : s.permissions.manage_persons && <Button size="sm" icon={CalendarHeart} onClick={() => open({ type: 'person', initial: p, focus: 'birthday' })}>{t('give.detail.addBirthday')}</Button>}
             {linkedName && <span className="inline-flex items-center gap-2"><Link2 size={16} className="shrink-0" />{t('give.detail.linked', { name: linkedName })}</span>}
+            {!p.linked_user_id && !p.archived && space && !space.personal && s.permissions.invite_members && s.permissions.manage_persons && <Button size="sm" icon={UserPlus} onClick={() => setInviting(true)}>{t('spaces.surprise.inviteAction')}</Button>}
           </div>
           <div className="flex flex-wrap gap-1.5 md:gap-2 mt-3 md:mt-4">
             <span className={pill}>{t('give.persons.openIdeas', { count: openCount })}</span>
@@ -255,6 +260,7 @@ export function PersonDetail() {
         {current === 'lists' && <LinkedLists personName={p.name} lists={wishlists} />}
         {current === 'history' && <HistoryTab p={p} />}
       </div>
+      {inviting && <InvitePersonDialog person={p} onClose={() => setInviting(false)} />}
     </Page>
   )
 }

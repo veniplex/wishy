@@ -12,6 +12,7 @@ export default {
   'occ.status.done': 'Alles besorgt.',
   'occ.budget': '{mine} von {budget} verplant',
   'occ.noBudget': 'Budget noch nicht festgelegt',
+  'occ.plan': 'Planen',
 
   'welcome.title': 'Willkommen, {name}!',
   'welcome.titleAnon': 'Willkommen!',

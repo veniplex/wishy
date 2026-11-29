@@ -28,6 +28,9 @@ const en: Record<keyof typeof de, string> = {
   'new.wish': 'Add a wish',
   'new.idea': 'Capture an idea',
   'new.gift': 'Plan a gift',
+  'new.plan': 'Plan an occasion (e.g. Christmas)',
+  'plan.title': 'Which occasion?',
+  'plan.new': 'Create a new occasion',
   'new.aiImport': 'Import with AI',
 
   'avatar.aria': 'Account and settings',

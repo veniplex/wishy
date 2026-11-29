@@ -31,6 +31,7 @@ export default {
   'reset.submit': 'Passwort speichern',
   'invite.signedInAs': 'Du bist angemeldet als',
   'invite.alreadyMember': 'Du bist bereits Mitglied dieses Bereichs.',
+  'invite.asPerson': 'Du wirst mit der Person „{name}“ verknüpft: Was andere für „{name}“ planen, bleibt vor dir verborgen.',
   'invite.join': 'Bereich beitreten',
   'invite.registerJoin': 'Konto erstellen und beitreten',
   'invite.loginJoin': 'Anmelden und beitreten',

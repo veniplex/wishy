@@ -72,7 +72,7 @@ export function PaymentBadge({ g }: { g: Gift }) {
   return <Badge tone="ok" icon={Check}>{t('status.pay.paid')}</Badge>
 }
 
-const ExternalIcon = ({ url }: { url: string }) => (
+export const ExternalIcon = ({ url }: { url: string }) => (
   <a href={url} target="_blank" rel="noreferrer" className="hit text-muted hover:text-accent" title={t('gifts.openLink')} aria-label={t('gifts.openLink')}><ExternalLink size={14} /></a>
 )
 
@@ -243,6 +243,7 @@ export function OccasionRow({ o }: { o: Occasion }) {
       lead={<Thumb tone="accent" icon={occasionIconByName(types.of(o.type).icon)} />}
       title={occasionTitle(o)}
       meta={<>{fmtDate(o.date, false)} · {countdown(days)}{leftOut && <> · {t('calendar.row.leftOut')}</>}{status && <> · <span className={status.cls}>{status.text}</span></>}</>}
+      actions={!past && !leftOut && o.type !== 'birthday' && <Button size="sm" to={`/calendar/${o.id}`}>{t('calendar.row.plan')}</Button>}
       trailing={(st.gifts.length > 0 || !!o.budget) && (
         <>
           <Money n={st.mine} strong />

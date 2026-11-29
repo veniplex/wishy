@@ -166,7 +166,7 @@ export const registrationMode = (p: Providers | null | undefined): 'open' | 'inv
   return r === undefined ? undefined : r.enabled ? r.mode : 'closed'
 }
 /** `permissions` is only sent to the owner */
-export interface Member { user_id: number; name: string; email: string; role: 'owner' | 'member'; permissions?: SpacePermissions }
+export interface Member { user_id: number; name: string; email: string; role: 'owner' | 'member'; permissions?: SpacePermissions; /** The member's person in this space (null before the first sync) */ person_id?: number | null; /** 1 = joined without a match, a manager has to assign their person */ needs_assignment?: number }
 export interface Wish {
   id: number
   title: string
