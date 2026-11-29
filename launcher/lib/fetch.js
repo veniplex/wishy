@@ -38,6 +38,26 @@ export function checkUrl(u, env = process.env) {
   return url
 }
 
+// Connection errors that say nothing about the file (the connection was dropped or a reused keep-alive connection had just been
+// closed by the other side): the request is repeated a few times. HTTP errors, timeouts and size or address errors are not.
+const TRANSIENT = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ECONNABORTED', 'ETIMEDOUT', 'ENETUNREACH', 'EAI_AGAIN', 'UND_ERR_SOCKET', 'UND_ERR_CLOSED'])
+const RETRIES = 3
+const errCode = (e) => e?.cause?.code || e?.code || null
+export const isTransient = (e) => (e instanceof FetchError ? !!e.transient : TRANSIENT.has(errCode(e)))
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/** Runs `fn` again (up to RETRIES times, with a short pause) when it fails with a transient connection error. */
+async function retrying(fn) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn()
+    } catch (e) {
+      if (attempt >= RETRIES || !isTransient(e)) throw e
+      await sleep(500 * attempt)
+    }
+  }
+}
+
 /** fetch with manual redirects (max. 5), every hop checked. */
 async function guardedFetch(u, { timeout, headers = {}, env }) {
   let url = checkUrl(u, env)
@@ -46,7 +66,7 @@ async function guardedFetch(u, { timeout, headers = {}, env }) {
     try {
       res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout), headers: { 'User-Agent': 'Wishy-Launcher', ...headers } })
     } catch (e) {
-      throw new FetchError('download_failed', `Download fehlgeschlagen: ${e.cause?.code || e.message}`)
+      throw Object.assign(new FetchError('download_failed', `Download fehlgeschlagen: ${errCode(e) || e.message}`), { transient: TRANSIENT.has(errCode(e)) })
     }
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const loc = res.headers.get('location')
@@ -73,16 +93,29 @@ async function* capped(body, maxBytes, onProgress, total) {
 
 /** Small response as text (streamed with a limit). */
 export async function fetchText(u, { maxBytes = 256 * 1024, timeout = 30_000, env = process.env } = {}) {
-  const res = await guardedFetch(u, { timeout, env })
-  const len = Number(res.headers.get('content-length') || 0)
-  if (len > maxBytes) throw new FetchError('artifact_too_large', 'Response is too large')
-  const parts = []
-  for await (const c of capped(res.body, maxBytes)) parts.push(c)
-  return Buffer.concat(parts).toString('utf8')
+  return retrying(async () => {
+    const res = await guardedFetch(u, { timeout, env })
+    const len = Number(res.headers.get('content-length') || 0)
+    if (len > maxBytes) throw new FetchError('artifact_too_large', 'Response is too large')
+    const parts = []
+    for await (const c of capped(res.body, maxBytes)) parts.push(c)
+    return Buffer.concat(parts).toString('utf8')
+  })
 }
 
-/** Download a file; returns { bytes, sha256 } (hash computed while writing). */
-export async function downloadFile(u, dest, { maxBytes, timeout = 20 * 60_000, onProgress, env = process.env } = {}) {
+/** Download a file; returns { bytes, sha256 } (hash computed while writing). A dropped connection starts the download over. */
+export async function downloadFile(u, dest, opts = {}) {
+  return retrying(async () => {
+    try {
+      return await downloadOnce(u, dest, opts)
+    } catch (e) {
+      if (isTransient(e)) fs.rmSync(dest, { force: true }) // the next attempt writes the file anew ('wx')
+      throw e
+    }
+  })
+}
+
+async function downloadOnce(u, dest, { maxBytes, timeout = 20 * 60_000, onProgress, env = process.env } = {}) {
   const res = await guardedFetch(u, { timeout, env, headers: { Accept: 'application/octet-stream' } })
   const len = Number(res.headers.get('content-length') || 0)
   if (len > maxBytes) throw new FetchError('artifact_too_large', 'Update file is too large')

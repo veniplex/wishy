@@ -7,6 +7,7 @@ The real `data/` directory is never touched. The port comes from `SMOKE_PORT` (e
 | --- | --- |
 | `smoke-core.mjs` | Setup, registration, wishlists, reservations, gifting, security headers |
 | `smoke-auth.mjs` | Login, 2FA/TOTP, passkeys, Google (mock `mock-google.mjs`), rate limiting, security fixes |
+| `launcher-fetch.mjs` | Launcher downloads: a dropped connection is retried (whole file again), HTTP errors and size limits are not |
 | `passkey-browser.mjs` | Passwordless passkey sign-in in Chrome (CDP virtual authenticator, desktop + phone, de/en, autofill); needs Chrome, not part of `test:smoke`. `webauthn-soft.mjs` is the software authenticator used by `smoke-auth.mjs` |
 | `smoke-platform.mjs` | Admin, AI (`AI_TEST_MOCK=1`), API keys, audit, backups, prompts |
 | `occasion-types.mjs` | Per-space occasion types: seeding, fixed built-ins (hide/show only), custom types, hide/show + last-visible rule, delete/merge, reorder, isolation, v1 output, export/import, frontend icon map == server allow-list |
