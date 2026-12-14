@@ -3,7 +3,7 @@
 # The base is pinned by digest (Dependabot keeps it current); `apk upgrade` pulls in Alpine security fixes at build time.
 
 # ---- Build: build the frontend and assemble the app directory exactly like a release artifact ----
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS build
 WORKDIR /src
 COPY package*.json ./
 RUN npm ci
@@ -13,7 +13,7 @@ RUN npm run build \
  && node scripts/build-release.mjs --stage-only /out/app ${VERSION:+--version "$VERSION"}
 
 # ---- Runtime ----
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
 ARG BASE_IMAGE=node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 # tini: forwards signals and reaps zombie processes (Chromium); tzdata: TZ for the backup schedule.
 # apk upgrade: security updates of the base even when the base digest has not been bumped yet.
